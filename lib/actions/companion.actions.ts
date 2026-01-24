@@ -3,6 +3,39 @@ import { auth } from "@clerk/nextjs/server";
 import { createSupabaseClient } from "../supabase";
 import { data } from "react-router-dom";
 
+export const getAllCompanions = async ({limit = 10, page = 1, subject, topic}:GetAllCompanions) => {
+    const supabase = createSupabaseClient();
+    let query = supabase
+        .from('companions')
+        .select();
+    if (subject && topic) {
+        query = query.ilike('subject', `%${subject}%`)
+        .or(`topic.ilike.%${topic}%,name.ilike.%${topic}%`);
+    } else if(subject) {
+        query = query.ilike('subject', `%${subject}%`);
+    } else if(topic) {
+        query = query.or(`topic.ilike.%${topic}%,name.ilike.%${topic}%`);
+    }
+
+    query = query.range((page - 1) * limit, page * limit - 1);
+    const {data: companions, error} = await query;
+    if (error) {
+        throw new Error(error.message);
+    }
+    return companions;
+}
+export const getCompanion = async (id: string) => {
+    const supabase = createSupabaseClient();
+    const {data: companion, error} = await supabase
+        .from('companions')
+        .select()
+        .eq('id', id)
+        .single();
+    if (error) {
+        throw new Error(error.message);
+    }
+    return companion;
+}
 export const createCompanion = async (formData:CreateCompanion) => {
     const {userId: author} = await auth();
     const supabase = createSupabaseClient();
@@ -18,4 +51,138 @@ export const createCompanion = async (formData:CreateCompanion) => {
         throw new Error(error.message);
     }
     return data[0];
+}
+
+export const addToSessionHistory = async (companionId:string) => {
+    const {userId} = await auth();
+    const supabase = createSupabaseClient();
+    const {data, error} = await supabase
+        .from('session_history')
+        .insert({
+            companion_id: companionId,
+            user_id: userId
+        });
+    if (error) {
+        throw new Error(error.message);
+    }
+    return data;
+}
+
+export const getRecentSessions = async (limit = 10) => {
+    const supabase = createSupabaseClient();
+    const {data,error} = await supabase.from('session_history')
+    .select(`companions:companion_id (*)`)
+    .order('created_at', {ascending: false})
+    .limit(limit);
+    if (error) {
+        throw new Error(error.message);
+    }
+    return data.map(({companions}) => companions)
+}
+export const getUserSessions = async (userId:string, limit = 10) => {
+    const supabase = createSupabaseClient();
+    const {data,error} = await supabase.from('session_history')
+    .select(`companions:companion_id (*)`)
+    .eq('user_id', userId)
+    .order('created_at', {ascending: false})
+    .limit(limit);
+    if (error) {
+        throw new Error(error.message);
+    }
+    return data.map((all) => all.companions)
+}
+export const getUserCompanions = async (userId:string, limit = 10) => {
+    const supabase = createSupabaseClient();
+    const {data,error} = await supabase
+    .from('companions')
+    .select()
+    .eq('author', userId);
+
+    if (error) {
+        throw new Error(error.message);
+    }
+    return data;
+}
+
+export const newCompanionPermissions = async () => {
+    const {userId, has} = await auth();
+    const supabase = createSupabaseClient();
+    let limit = 0;
+
+    if(has({plan: 'pro'})){
+        return true
+    } else if(has({feature: '3_active_companions'})){
+        limit = 3;
+    } else if(has({feature: '10_active_companions'})){
+        limit = 10;
+    }
+
+    const {data, error} = await supabase
+    .from('companions')
+    .select('id', {count: 'exact'})
+    .eq('author', userId);
+
+    if (error) {
+        throw new Error(error.message);
+    }
+    const companionCount = data.length;
+    if(companionCount >= limit){
+        return false;
+    } else {
+        return true;
+    }
+}
+export const addNewBookmark = async (companionId:string) => {
+    const supabase = createSupabaseClient();
+    const { userId } = await auth();
+    const {data, error} = await supabase
+    .from('bookmarks')
+    .insert({
+            user_id: userId,
+            companion_id: companionId
+        })
+    .select();
+    if (error) {
+        throw new Error(error.message);
+    }
+    return data[0];
+}
+export const removeBookmark = async (id:string) => {
+    const supabase = createSupabaseClient();
+    
+    const {data, error} = await supabase
+    .from('bookmarks')
+        .delete()
+        .eq('companion_id', id)
+        .select();
+    if (error) {
+        throw new Error(error.message);
+    }
+    return data[0];
+}
+export const getUserBookmarkedCompanions = async () => {
+    const supabase = createSupabaseClient();
+    const { userId } = await auth();
+    const {data,error} = await supabase
+    .from('bookmarks')
+    .select()
+    .eq('user_id', userId);
+    console.log("BOOKMARKS: ", data);
+
+    if (error) {
+        throw new Error(error.message);
+    }
+    return data;
+}
+export const getBookmarkCompanion = async (comapnionId:string) => {
+    const supabase = createSupabaseClient();
+    const {data,error} = await supabase
+    .from('bookmarks')
+    .select()
+    .eq('companion_id', comapnionId);
+
+    if (error) {
+        throw new Error(error.message);
+    }
+    return data;
 }
